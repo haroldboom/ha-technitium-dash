@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- The node the add-on talks to now shows **Connected** like the other nodes, instead of
+  "Online (this node)".
+
 ## 0.3.5
 
 - Tap the **Blocking** pill at the top for a menu: pause on all nodes for 5 / 15 / 30 min
