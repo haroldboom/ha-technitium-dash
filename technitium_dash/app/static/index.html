@@ -874,7 +874,7 @@ function renderNodes() {
     return '<div class="node' + (down ? ' down' : '') + '" style="--nc:' + nodeColor(i) + '">' +
       '<div class="glyph">' + esc((n.short || '?').charAt(0).toUpperCase()) + '</div>' +
       '<div class="nm">' + esc(n.short) + '</div>' +
-      '<div class="st">' + esc(down ? 'Unreachable' : (n.state === 'Self' ? 'Connected' : n.state || 'Unknown')) + '</div>' +
+      '<div class="st">' + esc(down ? 'Unreachable' : ((n.state === 'Self' || n.state === 'Connected') ? 'Online' : n.state || 'Unknown')) + '</div>' +
       '<div class="meta"><span>' + esc(n.role || '') + '</span><span class="mono">' + esc(n.ip || '') + '</span>' +
       (n.version ? '<span>v' + esc(n.version) + '</span>' : '') +
       (n.lastSeen && n.state !== 'Self' ? '<span>seen ' + esc(ago(n.lastSeen)) + '</span>' : '') + '</div></div>';

@@ -2,8 +2,8 @@
 
 ## 0.3.6
 
-- The node the add-on talks to now shows **Connected** like the other nodes, instead of
-  "Online (this node)".
+- Every reachable node now shows **Online**. Before, the node the add-on talks to said
+  "Online (this node)" and the others said "Connected".
 
 ## 0.3.5
 
