@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7
+
+- The add-on image now builds on Alpine 3.24. Alpine 3.20 reached end of life in
+  April 2026, so its Python and OpenSSL had stopped getting security fixes.
+- The integration looks up its devices with Home Assistant's newer per-entry call.
+  The old one is deprecated and stops working in Home Assistant 2027.8. Older Home
+  Assistant versions still work.
+
 ## 0.3.6
 
 - Every reachable node now shows **Online**. Before, the node the add-on talks to said

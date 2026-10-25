@@ -133,10 +133,10 @@ async def test_devices(
     """A cluster device, and one device per node hanging off it."""
     await _setup(hass, config_entry)
     dev_reg = dr.async_get(hass)
-    cluster = dev_reg.async_get_device(identifiers={(DOMAIN, "entry1_cluster")})
+    cluster = dev_reg.async_get_device_by_identifier((DOMAIN, "entry1_cluster"), "entry1")
     assert cluster and cluster.name == "Technitium Cluster"
     for n in NODES:
-        dev = dev_reg.async_get_device(identifiers={(DOMAIN, f"entry1_{n}")})
+        dev = dev_reg.async_get_device_by_identifier((DOMAIN, f"entry1_{n}"), "entry1")
         assert dev.name == n
         assert dev.model == "Technitium DNS Server"
         assert dev.sw_version == "15.6.1"
@@ -238,7 +238,7 @@ async def test_nodes_appear_and_disappear(
     assert _state(hass, "sensor", "entry1_skynet_queries").state == "900"
     assert _state(hass, "button", "entry1_skynet_flush_cache") is not None
     dev_reg = dr.async_get(hass)
-    skynet = dev_reg.async_get_device(identifiers={(DOMAIN, "entry1_skynet")})
+    skynet = dev_reg.async_get_device_by_identifier((DOMAIN, "entry1_skynet"), "entry1")
     assert skynet.sw_version == "15.7.0"
     # existing entities keep their ids
     assert _eid(hass, "sensor", "entry1_cyberdyne_queries") == "sensor.cyberdyne_queries"
@@ -254,9 +254,9 @@ async def test_nodes_appear_and_disappear(
 
     from custom_components.technitium_dash import async_remove_config_entry_device
 
-    umbrel = dev_reg.async_get_device(identifiers={(DOMAIN, "entry1_umbrel")})
-    cyber = dev_reg.async_get_device(identifiers={(DOMAIN, "entry1_cyberdyne")})
-    cluster = dev_reg.async_get_device(identifiers={(DOMAIN, "entry1_cluster")})
+    umbrel = dev_reg.async_get_device_by_identifier((DOMAIN, "entry1_umbrel"), "entry1")
+    cyber = dev_reg.async_get_device_by_identifier((DOMAIN, "entry1_cyberdyne"), "entry1")
+    cluster = dev_reg.async_get_device_by_identifier((DOMAIN, "entry1_cluster"), "entry1")
     assert await async_remove_config_entry_device(hass, config_entry, umbrel)
     assert not await async_remove_config_entry_device(hass, config_entry, cyber)
     assert not await async_remove_config_entry_device(hass, config_entry, cluster)
@@ -272,7 +272,7 @@ async def test_version_update_syncs_device(
     _replace_summary(mock_addon, upgraded)
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=301))
     await hass.async_block_till_done()
-    dev = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "entry1_cyberdyne")})
+    dev = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "entry1_cyberdyne"), "entry1")
     assert dev.sw_version == "15.7.0"
 
 

@@ -45,8 +45,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TechnitiumDashConfigEntr
     def _sync_versions() -> None:
         """Keep node devices' sw_version in step with the summary."""
         for short, node in coordinator.nodes.items():
-            device = device_registry.async_get_device(
-                identifiers={node_identifier(entry.entry_id, short)}
+            device = _get_device(
+                device_registry, node_identifier(entry.entry_id, short), entry.entry_id
             )
             version = node.get("version")
             if device and version and device.sw_version != version:
@@ -56,6 +56,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: TechnitiumDashConfigEntr
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _get_device(
+    registry: dr.DeviceRegistry, identifier: tuple[str, str], entry_id: str
+) -> dr.DeviceEntry | None:
+    """Look up one of this entry's devices.
+
+    Newer HA scopes identifiers per config entry and deprecates async_get_device
+    (removed in 2027.8); older HA, still allowed by hacs.json, only has the latter.
+    """
+    if hasattr(registry, "async_get_device_by_identifier"):
+        return registry.async_get_device_by_identifier(identifier, entry_id)
+    return registry.async_get_device(identifiers={identifier})
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: TechnitiumDashConfigEntry) -> bool:
