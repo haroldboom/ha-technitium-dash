@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.8
+
+**Updating:** `technitium_url` no longer has a built-in default. Your saved address is
+kept. If the add-on won't start after the update, enter the primary node's URL again on
+the Configuration tab.
+
+- **Blocking status keeps up with a pause or resume.** The change takes a few seconds to
+  reach the other nodes, and the page used to read the old state straight away and keep
+  showing it for `cache_seconds`. It now re-reads until the nodes agree. The integration's
+  Blocking switch does the same, so it no longer flips back until the next poll.
+- **When a pause runs out**, the pill shows "Resuming…" for a moment and then "Blocking
+  on". Before, it said "Off" in red until the next refresh. The integration refreshes
+  just after a pause ends as well.
+- **A node that doesn't answer is no longer reported as drift.** The page says the check
+  is incomplete, and **Nodes in sync** and **Drift differences** go *unknown* (new
+  `errors` attribute) instead of raising a problem. An incomplete check is retried after
+  2 minutes, not 5.
+- **The query log recovers straight away after a node blip.** One failed lookup used to
+  hide a node's log for 10 minutes.
+- The add-on's cache now throws away old entries. Before, every distinct log search
+  stayed in memory until the add-on restarted.
+- A server error now answers with a message instead of a dropped connection, a stalled
+  client is cut off after 30 seconds, and the add-on supports Home Assistant's
+  **Watchdog**.
+- The moving pulse on the sync line at the top now passes behind the "in sync" label
+  instead of across it.
+- The page no longer falls back to built-in node names when the cluster can't be read,
+  and its wording fits clusters that aren't exactly two nodes.
+- The integration has **diagnostics** (API key removed).
+- Releases are now created by a workflow when a `vX.Y.Z` tag is pushed. It checks that
+  the add-on, integration and changelog versions match.
+
 ## 0.3.7
 
 - The add-on image now builds on Alpine 3.24. Alpine 3.20 reached end of life in

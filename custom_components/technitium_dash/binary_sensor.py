@@ -95,7 +95,12 @@ class NodeBlockingBinarySensor(TechnitiumNodeEntity, BinarySensorEntity):
 
 
 class NodesInSyncBinarySensor(TechnitiumClusterEntity, BinarySensorEntity):
-    """Problem sensor: on when the nodes have drifted apart."""
+    """Problem sensor: on when the nodes have drifted apart.
+
+    Unknown, not on, when the check found no differences but couldn't finish
+    (a node didn't answer): a node being down is not drift, and the node's own
+    connectivity sensor already says so.
+    """
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key = "nodes_in_sync"
@@ -110,11 +115,17 @@ class NodesInSyncBinarySensor(TechnitiumClusterEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        """True (problem) when drift.ok is false; unknown until drift has run."""
-        ok = self._drift.get("ok")
+        """True (problem) when the nodes differ; unknown until drift has run."""
+        drift = self._drift
+        ok = drift.get("ok")
         if ok is None:
             return None
-        return not ok
+        if ok:
+            return False
+        # Add-ons before 0.3.8 send no `errors` and count failed checks as differences.
+        if drift.get("errors") and not drift.get("differences"):
+            return None
+        return True
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -122,6 +133,7 @@ class NodesInSyncBinarySensor(TechnitiumClusterEntity, BinarySensorEntity):
         drift = self._drift
         return {
             "differences": drift.get("differences"),
+            "errors": drift.get("errors"),
             "checked_at": drift.get("checkedAt"),
             "sections": drift.get("sections"),
         }

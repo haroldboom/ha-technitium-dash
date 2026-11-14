@@ -655,3 +655,175 @@ async def test_pause_length_slider_bounds(
     assert (attrs["min"], attrs["max"], attrs["step"], attrs["mode"]) == (5, 60, 5, "slider")
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call("number", "set_value", {"entity_id": eid, "value": 90}, blocking=True)
+
+
+def _summary_gets(mock: AiohttpClientMocker) -> int:
+    return sum(
+        1 for method, url, _, _ in mock.mock_calls
+        if method == "GET" and url.path == "/api/summary"
+    )
+
+
+async def _advance(hass: HomeAssistant, seconds: float) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("drift", "in_sync", "differences"),
+    [
+        # nothing differs, but a node didn't answer: not drift, just not known
+        ({"ok": False, "differences": 0, "errors": 2}, STATE_UNKNOWN, STATE_UNKNOWN),
+        # real differences still raise the problem, whatever else failed
+        ({"ok": False, "differences": 1, "errors": 2}, STATE_ON, "1"),
+        ({"ok": False, "differences": 1, "errors": 0}, STATE_ON, "1"),
+        ({"ok": True, "differences": 0, "errors": 0}, STATE_OFF, "0"),
+        # add-ons before 0.3.8 send no error count
+        ({"ok": False, "differences": 2}, STATE_ON, "2"),
+    ],
+)
+async def test_incomplete_drift_check_is_unknown_not_a_problem(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, summary, config_entry,
+    drift, in_sync, differences,
+) -> None:
+    """A check that couldn't finish isn't reported as drift."""
+    summary["drift"] = {"checkedAt": "2026-10-14T00:58:00Z", "sections": {}, **drift}
+    _replace_summary(mock_addon, summary)
+    await _setup(hass, config_entry)
+    state = _state(hass, "binary_sensor", "entry1_cluster_nodes_in_sync")
+    assert state.state == in_sync
+    assert state.attributes["errors"] == drift.get("errors")
+    state = _state(hass, "sensor", "entry1_cluster_drift_differences")
+    assert state.state == differences
+    assert state.attributes["errors"] == drift.get("errors")
+
+
+async def test_blocking_change_refreshes_again_while_nodes_catch_up(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, config_entry
+) -> None:
+    """A pause/resume reaches the other nodes late, so the summary is read again."""
+    await _setup(hass, config_entry)
+    mock_addon.post(f"{URL}/tapi/settings/set", json={"status": "ok"})
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": _eid(hass, "switch", "entry1_cluster_blocking")},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    after_write = _summary_gets(mock_addon)
+    await _advance(hass, 13)
+    assert _summary_gets(mock_addon) == after_write + 1
+    await _advance(hass, 26)
+    assert _summary_gets(mock_addon) == after_write + 2
+    await _advance(hass, 60)  # and then it's back to the normal interval
+    assert _summary_gets(mock_addon) == after_write + 2
+
+
+async def test_other_writes_do_not_schedule_extra_refreshes(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, config_entry
+) -> None:
+    """Only blocking changes need the follow-ups."""
+    await _setup(hass, config_entry)
+    mock_addon.post(f"{URL}/tapi/blocked/add", json={"status": "ok"})
+    await hass.services.async_call(DOMAIN, "block_domain", {"domain": "x.com"}, blocking=True)
+    await hass.async_block_till_done()
+    after_write = _summary_gets(mock_addon)
+    await _advance(hass, 60)
+    assert _summary_gets(mock_addon) == after_write
+
+
+async def test_failed_blocking_change_schedules_nothing(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, config_entry
+) -> None:
+    """No follow-up refreshes for a write that didn't happen."""
+    await _setup(hass, config_entry)
+    mock_addon.post(
+        f"{URL}/tapi/settings/temporaryDisableBlocking",
+        json={"status": "error", "errorMessage": "Access was denied."},
+    )
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "pause_blocking", {"minutes": 15}, blocking=True)
+    before = _summary_gets(mock_addon)
+    await _advance(hass, 60)
+    assert _summary_gets(mock_addon) == before
+
+
+async def test_refreshes_just_after_a_pause_ends(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, summary, config_entry
+) -> None:
+    """The blocking entities follow the end of a pause without waiting for the next poll."""
+    ends = dt_util.utcnow() + timedelta(seconds=90)
+    # Technitium's format: seven fractional digits
+    summary["nodes"][1]["blocking"] = {
+        "enabled": False, "pausedUntil": ends.strftime("%Y-%m-%dT%H:%M:%S.1106773Z")
+    }
+    _replace_summary(mock_addon, summary)
+    await _setup(hass, config_entry)
+    eid = _eid(hass, "switch", "entry1_cluster_blocking")
+    assert hass.states.get(eid).state == STATE_OFF
+    assert _summary_gets(mock_addon) == 1
+
+    await _advance(hass, 60)  # still paused: nothing to do yet
+    assert _summary_gets(mock_addon) == 1
+
+    resumed = copy.deepcopy(summary)
+    resumed["nodes"][1]["blocking"] = {"enabled": True, "pausedUntil": None}
+    _replace_summary(mock_addon, resumed)
+    await _advance(hass, 96)
+    assert _summary_gets(mock_addon) == 1  # counted from the replace
+    assert hass.states.get(eid).state == STATE_ON
+    await _advance(hass, 150)  # nothing paused any more: no further extra refresh
+    assert _summary_gets(mock_addon) == 1
+
+
+async def test_keeps_looking_when_a_node_is_slow_to_resume(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, summary, config_entry
+) -> None:
+    """A node still reporting "off" just after its pause ended is asked again shortly."""
+    ended = dt_util.utcnow() - timedelta(seconds=10)
+    summary["nodes"][1]["blocking"] = {
+        "enabled": False, "pausedUntil": ended.strftime("%Y-%m-%dT%H:%M:%SZ")
+    }
+    _replace_summary(mock_addon, summary)
+    await _setup(hass, config_entry)
+    assert _summary_gets(mock_addon) == 1
+    await _advance(hass, 6)
+    assert _summary_gets(mock_addon) == 2
+
+
+async def test_extra_refreshes_cancelled_on_unload(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, summary, config_entry
+) -> None:
+    """Unloading the entry leaves no timers behind."""
+    ends = dt_util.utcnow() + timedelta(seconds=30)
+    summary["nodes"][1]["blocking"] = {
+        "enabled": False, "pausedUntil": ends.strftime("%Y-%m-%dT%H:%M:%SZ")
+    }
+    _replace_summary(mock_addon, summary)
+    await _setup(hass, config_entry)
+    mock_addon.post(f"{URL}/tapi/settings/set", json={"status": "ok"})
+    await hass.services.async_call(DOMAIN, "resume_blocking", {}, blocking=True)
+    await hass.async_block_till_done()
+    coordinator = config_entry.runtime_data
+    assert coordinator._settle_unsubs
+    assert coordinator._pause_end_unsub
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert not coordinator._settle_unsubs
+    assert coordinator._pause_end_unsub is None
+    before = _summary_gets(mock_addon)
+    await _advance(hass, 120)
+    assert _summary_gets(mock_addon) == before
+
+
+async def test_diagnostics_redact_the_api_key(
+    hass: HomeAssistant, mock_addon: AiohttpClientMocker, config_entry
+) -> None:
+    """Diagnostics carry the summary but never the key."""
+    from custom_components.technitium_dash.diagnostics import async_get_config_entry_diagnostics
+
+    await _setup(hass, config_entry)
+    diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert diag["entry"]["data"] == {"url": URL, "api_key": "**REDACTED**"}
+    assert API_KEY not in json.dumps(diag)
+    assert diag["last_update_success"] is True
+    assert diag["summary"]["nodes"][0]["short"] == "cyberdyne"

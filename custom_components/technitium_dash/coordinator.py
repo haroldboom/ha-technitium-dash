@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     TechnitiumDashAuthError,
@@ -21,6 +23,14 @@ from .api import (
 from .const import CONF_SCAN_INTERVAL, DEFAULT_PAUSE_MINUTES, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# A pause or resume is written to the primary and reaches the other nodes some
+# seconds later, so the refresh right after the write can still see the old state.
+SETTLE_REFRESH_DELAYS = (12, 25)
+# A pause ends on each node by itself; look again just after it should have.
+PAUSE_END_GRACE = timedelta(seconds=3)
+PAUSE_END_RETRY = timedelta(seconds=5)
+PAUSE_END_GIVE_UP = timedelta(minutes=2)
 
 type TechnitiumDashConfigEntry = ConfigEntry[TechnitiumDashCoordinator]
 
@@ -55,10 +65,14 @@ class TechnitiumDashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.client = client
         # Set (and restored after restarts) by the Blocking pause length slider.
         self.pause_minutes: int = DEFAULT_PAUSE_MINUTES
+        self._settle_unsubs: list[CALLBACK_TYPE] = []
+        self._pause_end_unsub: CALLBACK_TYPE | None = None
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            return await self.client.summary()
+            data = await self.client.summary()
+            self._schedule_pause_end_refresh(data)
+            return data
         except TechnitiumDashAuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -69,6 +83,70 @@ class TechnitiumDashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_key="update_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    # ----- extra refreshes around blocking changes -----
+
+    async def _async_extra_refresh(self, _now: datetime) -> None:
+        await self.async_request_refresh()
+
+    def _extra_refresh_job(self, name: str) -> HassJob:
+        return HassJob(self._async_extra_refresh, name, cancel_on_shutdown=True)
+
+    @callback
+    def _schedule_settle_refreshes(self) -> None:
+        """Refresh again while a blocking change is still reaching the other nodes."""
+        self._cancel_settle_refreshes()
+        self._settle_unsubs = [
+            async_call_later(self.hass, delay, self._extra_refresh_job("technitium_dash settle"))
+            for delay in SETTLE_REFRESH_DELAYS
+        ]
+
+    @callback
+    def _cancel_settle_refreshes(self) -> None:
+        for unsub in self._settle_unsubs:
+            unsub()
+        self._settle_unsubs = []
+
+    @callback
+    def _schedule_pause_end_refresh(self, data: dict[str, Any]) -> None:
+        """Refresh just after the earliest running pause ends.
+
+        Otherwise the blocking entities keep saying "paused" until the next
+        regular poll, minutes after Technitium turned blocking back on.
+        """
+        if self._pause_end_unsub:
+            self._pause_end_unsub()
+            self._pause_end_unsub = None
+        now = dt_util.utcnow()
+        due: datetime | None = None
+        for node in data.get("nodes") or []:
+            blocking = node.get("blocking") if isinstance(node, dict) else None
+            if not isinstance(blocking, dict) or blocking.get("enabled") is not False:
+                continue
+            till = dt_util.parse_datetime(str(blocking.get("pausedUntil") or ""))
+            if till is None:
+                continue  # switched off in Technitium's settings, not a timed pause
+            if till.tzinfo is None:
+                till = till.replace(tzinfo=UTC)
+            if till > now:
+                when = till + PAUSE_END_GRACE
+            elif now - till < PAUSE_END_GIVE_UP:
+                when = now + PAUSE_END_RETRY  # ended, but the node doesn't say so yet
+            else:
+                continue
+            due = when if due is None else min(due, when)
+        if due is not None:
+            self._pause_end_unsub = async_track_point_in_utc_time(
+                self.hass, self._extra_refresh_job("technitium_dash pause end"), due
+            )
+
+    async def async_shutdown(self) -> None:
+        """Cancel the extra refreshes along with the regular one."""
+        self._cancel_settle_refreshes()
+        if self._pause_end_unsub:
+            self._pause_end_unsub()
+            self._pause_end_unsub = None
+        await super().async_shutdown()
 
     # ----- helpers over the latest summary -----
 
@@ -106,6 +184,8 @@ class TechnitiumDashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             msg = str(err)
         else:
             if resp.get("status") == "ok":
+                if path.startswith("settings/"):
+                    self._schedule_settle_refreshes()
                 return
             msg = resp.get("errorMessage") or resp.get("status") or "unknown error"
         raise HomeAssistantError(

@@ -181,8 +181,11 @@ class DriftDifferencesSensor(TechnitiumClusterEntity, SensorEntity):
 
     @property
     def native_value(self) -> int | None:
-        """Total differences."""
-        return self._drift.get("differences")
+        """Total differences; unknown when none were found but the check couldn't finish."""
+        drift = self._drift
+        if drift.get("errors") and not drift.get("differences"):
+            return None
+        return drift.get("differences")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -190,5 +193,6 @@ class DriftDifferencesSensor(TechnitiumClusterEntity, SensorEntity):
         drift = self._drift
         return {
             "checked_at": drift.get("checkedAt"),
+            "errors": drift.get("errors"),
             **{f"{k}_differences": v for k, v in (drift.get("sections") or {}).items()},
         }

@@ -80,9 +80,9 @@ to the primary, which answers "User already exists". This step won't be needed o
 | Entity | Cluster | Per node |
 |---|:-:|:-:|
 | Queries, blocked, blocked %, cached %, NXDOMAIN, server failures, clients (last hour) | ✅ | ✅ |
-| Drift differences (attributes: per section) | ✅ | |
+| Drift differences (attributes: per section, `errors`) | ✅ | |
 | Version (diagnostic) | | ✅ |
-| Nodes in sync (`problem`: on = drift) | ✅ | |
+| Nodes in sync (`problem`: on = drift, unknown = the check couldn't finish) | ✅ | |
 | Connectivity, Blocking (attribute `paused_until`) | | ✅ |
 | Button: Flush cache | ✅ (all nodes) | ✅ |
 | Button: Recheck drift | ✅ | |
@@ -102,20 +102,51 @@ switch on ends the pause early. It can't turn blocking off for good.
 every node, and `resume_blocking` ends a pause early. In a cluster Technitium applies both to
 all nodes, so neither takes a `node`. They need Settings **Modify** (see above).
 
+**Nodes in sync** only turns on for real differences. When a node doesn't answer,
+the check can't finish: the sensor goes *unknown* and the `errors` attribute counts
+the checks that failed, while that node's **Connectivity** sensor reports the outage.
+The add-on tries again after two minutes.
+
 The update interval is under the integration's options (default 5 min, minimum
 30 s). The dashboard page has its own refresh picker (Off to 1 h). Both are
-floored by the add-on's `cache_seconds`.
+floored by the add-on's `cache_seconds`. After a pause or resume, and when a pause
+runs out, the integration also refreshes by itself, so the Blocking entities don't
+wait for the next poll.
+
+The integration has **diagnostics** (⋮ on its card → Download diagnostics): its
+settings with the API key removed, plus the latest summary from the add-on.
+
+## How many nodes
+
+The dashboard is laid out for a **two-node** cluster. A single server or a bigger
+cluster works too; only the sync indicator at the top of the page names just the
+first two nodes.
 
 ## Development
 
 ```
 python3 -m unittest tests/test_drift.py tests/test_server.py   # add-on server, stdlib only
-uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements_test.txt
+uv venv -p 3.14 .venv && uv pip install -p .venv -r requirements_test.txt
 .venv/bin/pytest tests/integration -q                          # integration
+python3 scripts/check_versions.py                              # add-on, integration and changelog agree
 ```
 
-The add-on server also runs standalone: `TECHNITIUM_TOKEN=… python3 technitium_dash/app/server.py`
-serves on :8081.
+The add-on server also runs standalone:
+`TECHNITIUM_URL=http://<primary>:5380 TECHNITIUM_TOKEN=… python3 technitium_dash/app/server.py`
+serves on :8081. Its HTTP API is described in [API.md](API.md).
+
+### Releasing
+
+Bump `version` in `technitium_dash/config.yaml` and
+`custom_components/technitium_dash/manifest.json`, add a `## X.Y.Z` section at the top of
+`technitium_dash/CHANGELOG.md`, and push. Then push the tag:
+
+```
+git tag vX.Y.Z && git push origin vX.Y.Z
+```
+
+The release workflow checks that the tag and the three versions agree and creates the
+GitHub release with that changelog section as its notes.
 
 ## Credits
 

@@ -2,11 +2,12 @@
 """Technitium cluster dashboard: static page + allowlisted, cached API proxy.
 
 The Technitium token stays here; browsers and the Home Assistant integration only
-ever talk to this server. See CONTRACT.md for the API.
+ever talk to this server. See API.md for the API.
 
 Runs either as a Home Assistant add-on (options in /data/options.json) or
 standalone (config.env next to this file, or TECHNITIUM_*/DASH_* env vars).
 """
+import calendar
 import hmac
 import json
 import os
@@ -15,6 +16,7 @@ import socket
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,7 +47,7 @@ def load_config():
                 cfg[k.strip()] = v.strip().strip("'\"")
     cfg.update({k: v for k, v in os.environ.items() if k.startswith(("TECHNITIUM_", "DASH_"))})
     out = {
-        "url": cfg.get("TECHNITIUM_URL", "http://192.168.1.198:5380"),
+        "url": cfg.get("TECHNITIUM_URL", ""),
         "token": cfg.get("TECHNITIUM_TOKEN", ""),
         "api_key": cfg.get("DASH_API_KEY", ""),
         "cache_seconds": cfg.get("DASH_CACHE_SECONDS", "30"),
@@ -80,8 +82,14 @@ CFG = load_config()
 TOKEN, BASE, API_KEY = CFG["token"], CFG["url"], CFG["api_key"]
 CACHE_S = CFG["cache_seconds"]
 DRIFT_TTL = max(300, CACHE_S)
+DRIFT_ERROR_TTL = 120  # a drift check that couldn't finish is retried sooner
 DRIFT_FORCE_MIN = 30
 ERROR_TTL = 5  # failed upstream calls are cached briefly so a dead node isn't hammered
+# A pause or resume takes a few seconds to reach the other nodes. For this long after
+# one, settings are cached only briefly so the status catches up instead of sticking.
+SETTLE_S = 30
+SETTLE_TTL = 3
+SWEEP_EVERY = 60  # how often expired cache entries are thrown away
 
 READ_PATHS = {
     "dashboard/stats/get", "dashboard/stats/getTop", "logs/query",
@@ -115,6 +123,8 @@ def tcall(path, params=None, timeout=15):
     """Uncached call to Technitium on the primary; returns parsed JSON or an error dict."""
     if not TOKEN:
         return {"status": "invalid-token", "errorMessage": "Technitium token not configured"}
+    if not BASE:
+        return {"status": "error", "errorMessage": "Technitium URL not configured"}
     data = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None}).encode()
     req = urllib.request.Request(
         f"{BASE}/api/{path}", data=data, method="POST",
@@ -137,12 +147,18 @@ class TTLCache:
 
     def __init__(self):
         self._d, self._lock, self._key_locks = {}, threading.Lock(), {}
+        self._swept = time.time()
 
     def peek(self, key):
         with self._lock:
             return self._d.get(key)
 
+    def put(self, key, val, ttl):
+        with self._lock:
+            self._d[key] = (time.time(), val, ttl)
+
     def get(self, key, ttl, fn, err_ttl=None):
+        """ttl is seconds, or a function of the fetched value returning seconds."""
         hit = self.peek(key)
         if hit and time.time() - hit[0] < hit[2]:
             return hit[1]
@@ -154,9 +170,30 @@ class TTLCache:
                 return hit[1]
             val = fn()
             bad = isinstance(val, dict) and val.get("status") not in (None, "ok")
+            if bad and err_ttl:
+                keep = err_ttl
+            else:
+                keep = ttl(val) if callable(ttl) else ttl
             with self._lock:
-                self._d[key] = (time.time(), val, err_ttl if bad and err_ttl else ttl)
+                self._d[key] = (time.time(), val, keep)
+                self._sweep()
             return val
+
+    def _sweep(self):
+        """Drop expired per-request entries (caller holds the lock).
+
+        Every distinct query-log page or filter is its own key, so without this the
+        cache only ever grows. The fixed string keys ("nodes", "drift") are left
+        alone: there are only a few, and drift is served stale while it recomputes.
+        """
+        now = time.time()
+        if now - self._swept < SWEEP_EVERY:
+            return
+        self._swept = now
+        for k in [k for k, (t, _, ttl) in self._d.items() if isinstance(k, tuple) and now - t >= ttl]:
+            del self._d[k]
+        for k in [k for k, lock in self._key_locks.items() if k not in self._d and not lock.locked()]:
+            del self._key_locks[k]
 
     def drop(self, pred):
         with self._lock:
@@ -167,10 +204,45 @@ class TTLCache:
 CACHE = TTLCache()
 
 
+_settle_until = 0.0  # settings are cached only briefly until then (see SETTLE_S)
+
+
+def settings_written():
+    global _settle_until
+    _settle_until = time.time() + SETTLE_S
+
+
+def parse_utc(stamp):
+    """Epoch seconds of a Technitium timestamp ("2026-10-14T01:30:00.1234567Z"), or None."""
+    try:
+        return calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def settings_ttl(r):
+    """How long a settings/get answer may be cached.
+
+    Shorter than the rest while a pause/resume is still reaching the other nodes,
+    and never past the end of a pause, so "paused" isn't shown after blocking is
+    back on.
+    """
+    ttl, now = CACHE_S, time.time()
+    if now < _settle_until:
+        ttl = min(ttl, SETTLE_TTL)
+    s = r.get("response") or {}
+    till = parse_utc(s.get("temporaryDisableBlockingTill"))
+    if till is not None and not s.get("enableBlocking") and now - till < 120:
+        # paused: expire just after the pause ends (Technitium flips it back itself)
+        ttl = min(ttl, max(2, till - now + 2))
+    return ttl
+
+
 def cached_tcall(path, params=None):
     params = dict(params or {})
     key = ("t", path, tuple(sorted(params.items())))
-    return CACHE.get(key, CACHE_S, lambda: tcall(path, params), err_ttl=ERROR_TTL)
+    ttl = settings_ttl if path == "settings/get" else CACHE_S
+    return CACHE.get(key, ttl, lambda: tcall(path, params), err_ttl=ERROR_TTL)
 
 
 def stats_get(params):
@@ -216,15 +288,18 @@ def node_pairs():
 
 
 def query_logger(node):
-    """(name, classPath) of the Query Logs app on a node."""
+    """(name, classPath) of the Query Logs app on a node, None when it has none,
+    or Technitium's error when the node couldn't be asked."""
     def find():
         r = tcall("apps/list", {"node": node})
+        if r.get("status") != "ok":
+            return r  # an error dict: cached only briefly, so a blip isn't remembered
         for app in (r.get("response") or {}).get("apps", []):
             for d in app.get("dnsApps", []):
                 if d.get("isQueryLogger") and "query logs" in app["name"].lower():
                     return app["name"], d["classPath"]
         return None
-    return CACHE.get(("ql", node), 600, find)
+    return CACHE.get(("ql", node), 600, find, err_ttl=ERROR_TTL)
 
 
 def blocking_for(short, name):
@@ -259,34 +334,40 @@ def _compute_drift():
     return drift.compute_drift(tcall, pairs)
 
 
+def _drift_fresh(hit, force=False):
+    return bool(hit) and time.time() - hit[0] < (DRIFT_FORCE_MIN if force else hit[2])
+
+
 def get_drift(force=False):
     hit = CACHE.peek("drift")
-    age = time.time() - hit[0] if hit else None
-    if hit and not force and age < DRIFT_TTL:
-        return hit[1]
-    if hit and force and age < DRIFT_FORCE_MIN:
+    if _drift_fresh(hit, force):
         return hit[1]
     with _drift_lock:
         hit = CACHE.peek("drift")
-        if hit and time.time() - hit[0] < (DRIFT_FORCE_MIN if force else DRIFT_TTL):
+        if _drift_fresh(hit, force):
             return hit[1]
         val = _compute_drift()
-        with CACHE._lock:
-            CACHE._d["drift"] = (time.time(), val, DRIFT_TTL)
+        CACHE.put("drift", val, DRIFT_ERROR_TTL if val.get("errors") else DRIFT_TTL)
         return val
 
 
 def drift_summary():
-    """Drift from cache only; kicks off a background compute if there's none."""
+    """Drift from cache only; kicks off a background compute if there's none.
+
+    `differences` counts real differences only. A check that couldn't finish (a
+    node didn't answer, a list was too long) shows up in `errors` instead, so a
+    node being down isn't reported as drift.
+    """
     hit = CACHE.peek("drift")
-    if not hit or time.time() - hit[0] >= DRIFT_TTL:
+    if not _drift_fresh(hit):
         if not _drift_lock.locked():
             threading.Thread(target=get_drift, daemon=True).start()
     if not hit:
         return None
     d = hit[1]
     secs = {s["id"]: len(s.get("diffs") or []) for s in d.get("sections", [])}
-    return {"ok": bool(d.get("ok")), "differences": sum(secs.values()) + len(d.get("errors") or []),
+    return {"ok": bool(d.get("ok")), "differences": sum(secs.values()),
+            "errors": len(d.get("errors") or []),
             "checkedAt": d.get("generatedAt"), "sections": secs}
 
 
@@ -348,6 +429,7 @@ def get_summary(rng="LastHour"):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "technitium-dash"
+    timeout = 30  # a client that stops talking mid-request doesn't hold a thread for good
 
     def log_message(self, fmt, *args):
         if os.environ.get("DASH_ACCESS_LOG"):
@@ -372,7 +454,26 @@ class Handler(BaseHTTPRequestHandler):
         auth = self.headers.get("Authorization") or ""
         return auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].encode(), API_KEY.encode())
 
+    def guarded(self, handle):
+        """Answer a JSON 500 instead of dropping the connection when a handler raises."""
+        try:
+            handle()
+        except OSError:
+            raise  # the client went away; nothing to answer
+        except Exception:
+            traceback.print_exc()
+            try:
+                self.send_json({"status": "error", "errorMessage": "internal error, see the add-on log"}, 500)
+            except OSError:
+                pass
+
     def do_GET(self):
+        self.guarded(self.handle_get)
+
+    def do_POST(self):
+        self.guarded(self.handle_post)
+
+    def handle_get(self):
         url = urllib.parse.urlsplit(self.path)
         path = url.path
         params = dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
@@ -381,7 +482,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self.send_static("index.html")
         if path == "/api/health":
-            return self.send_json({"ok": True, "tokenConfigured": bool(TOKEN), "version": VERSION})
+            return self.send_json({"ok": True, "tokenConfigured": bool(TOKEN),
+                                   "urlConfigured": bool(BASE), "version": VERSION})
         if path == "/api/config":
             return self.send_json({"cacheSeconds": CACHE_S, "version": VERSION,
                                    "ingress": self.client_address[0] == INGRESS_PROXY})
@@ -402,6 +504,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.deny()
             if tpath == "logs/query" and not params.get("classPath"):
                 ql = query_logger(params.get("node", ""))
+                if isinstance(ql, dict):
+                    return self.send_json(ql)
                 if not ql:
                     return self.send_json({"status": "error", "errorMessage": "Query Logs app not found on node"})
                 params["name"], params["classPath"] = ql
@@ -410,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(cached_tcall(tpath, params))
         return self.deny("not found", 404)
 
-    def do_POST(self):
+    def handle_post(self):
         path = urllib.parse.urlsplit(self.path).path
         if not self.authorized(path):
             return self.deny("unauthorized", 401)
@@ -419,7 +523,12 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith("/tapi/") or path[len("/tapi/"):] not in WRITE_PATHS:
             return self.deny()
         tpath = path[len("/tapi/"):]
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0:
+            return self.deny("bad Content-Length", 400)
         if n > 65536:
             return self.deny("body too large", 413)
         raw = self.rfile.read(n).decode() if n else ""
@@ -442,6 +551,8 @@ class Handler(BaseHTTPRequestHandler):
         r = tcall(tpath, params)
         # a write changes lists, cache contents and possibly drift: drop those caches
         section = tpath.split("/")[0]
+        if section == "settings":
+            settings_written()
         CACHE.drop(lambda k: k == "drift" or (isinstance(k, tuple) and k[0] == "t" and k[1].startswith(section + "/")))
         self.send_json(r)
 
@@ -481,7 +592,7 @@ def announce_discovery():
 
 def main():
     srv = ThreadingHTTPServer((CFG["bind"], CFG["port"]), Handler)
-    print(f"technitium-dash {VERSION} on {CFG['bind']}:{CFG['port']} -> {BASE} "
+    print(f"technitium-dash {VERSION} on {CFG['bind']}:{CFG['port']} -> {BASE or 'NO TECHNITIUM URL'} "
           f"(token {'set' if TOKEN else 'MISSING'}, api key {'set' if API_KEY else 'off'}, "
           f"cache {CACHE_S}s)", flush=True)
     threading.Thread(target=announce_discovery, daemon=True).start()

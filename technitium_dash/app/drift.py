@@ -1,12 +1,12 @@
 """Cross-node drift detection for a 2-node Technitium DNS Server cluster.
 
-Notes for the orchestrator
---------------------------
-* Public entry point: ``compute_drift(call, nodes) -> dict`` (shape = CONTRACT.md
-  ``/api/drift``). Calls are made sequentially, so ``call`` need not be thread-safe.
+Notes
+-----
+* Public entry point: ``compute_drift(call, nodes) -> dict`` (the ``api/drift``
+  shape in API.md). Calls are made sequentially, so ``call`` need not be thread-safe.
 * APIDOCS marks forwarders, enableBlocking, blockListUrls, tsigKeys, proxy* etc. as
-  "cluster parameter" (i.e. supposed to sync); per the contract we compare them
-  anyway -- that is the point of this module.
+  "cluster parameter" (i.e. supposed to sync); they are compared anyway -- that is
+  the point of this module.
 * ``proxy`` comes back as ``null`` or an object; it is flattened to ``proxy.<field>``.
   A key that is ``null`` on one node and absent on the other counts as equal.
 * allowed/list + blocked/list: assumed ``response.zones`` is a list of child zone
@@ -312,7 +312,7 @@ SECTIONS = [
 
 
 def compute_drift(call, nodes):
-    """Compare all nodes; returns the CONTRACT.md /api/drift JSON shape."""
+    """Compare all nodes; returns the api/drift JSON shape (see API.md)."""
     nodes = list(nodes)
     errors, sections = [], []
     for sid, title, fn in SECTIONS:

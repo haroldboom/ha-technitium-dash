@@ -142,6 +142,7 @@ header.top {
   font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1;
   background: var(--surface); padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line);
   color: var(--ink-2); white-space: nowrap;
+  z-index: 1; /* above the travelling pulse, which runs along the line and passes behind the label */
 }
 .pair[data-sync="ok"] .link em { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .pair[data-sync="drift"] .link em { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
@@ -462,7 +463,7 @@ input.big { font-family: var(--mono); font-size: 18px; padding: 11px 14px; }
 .bcard .state { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 6px 0 2px; display: flex; align-items: center; gap: 8px; }
 .bcard .state svg { width: 22px; height: 22px; }
 .bcard .state.on { color: var(--ok); }
-.bcard .state.paused { color: var(--warn); }
+.bcard .state.paused, .bcard .state.resuming { color: var(--warn); }
 .bcard .state.off { color: var(--bad); }
 .bcard .state.unk { color: var(--ink-3); }
 .bcard dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-size: 13.5px; margin: 10px 0 12px; }
@@ -483,6 +484,7 @@ input.big { font-family: var(--mono); font-size: 18px; padding: 11px 14px; }
 .verdict.drift { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
 .verdict.drift .seal { background: var(--warn); color: var(--warn-bg); }
 .verdict.drift h2 { color: var(--warn); }
+.verdict.unk .seal { background: var(--ink-3); color: var(--surface); }
 @media (max-width: 640px) {
   .verdict { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
   .verdict .seal { width: 48px; height: 48px; grid-row: auto; }
@@ -675,7 +677,7 @@ footer #themeBtn { margin-top: 12px; font-size: 12.5px; }
     <div id="driftOut"><div class="panel skel">Comparing nodes…</div></div>
   </section>
 </main>
-<footer class="wrap" id="foot">Settings live in the Technitium console. This page covers the daily stuff for both nodes.<span id="ver"></span>
+<footer class="wrap" id="foot">Settings live in the Technitium console. This page covers the daily stuff for the whole cluster.<span id="ver"></span>
   <div><button class="pill" id="themeBtn"></button></div>
 </footer>
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -714,10 +716,6 @@ function cleanDomain(s) {
 }
 
 /* ================= state ================= */
-const FALLBACK_NODES = [
-  { name: 'cyberdyne.dns.home.arpa', short: 'cyberdyne', ip: '192.168.1.198', role: 'Primary', state: 'Self', version: '' },
-  { name: 'umbrel.dns.home.arpa', short: 'umbrel', ip: '192.168.1.150', role: 'Secondary', state: 'Unknown', version: '' }
-];
 const S = {
   nodes: [], range: 'LastHour', chartMode: 'cluster', stats: {}, drift: null, blocking: null,
   view: 'overview', tokenBad: false, logPage: 1, domTarget: 'all', hist: [], statsAt: 0
@@ -726,6 +724,8 @@ const nodeColor = i => i === 0 ? 'var(--n0)' : 'var(--n1)';
 const nodeIdx = short => Math.max(0, S.nodes.findIndex(n => n.short === short || n.name === short));
 const isDown = n => n && n.state === 'Unreachable';
 const byShort = s => S.nodes.find(n => n.short === s || n.name === s);
+/* The layout is built around a two-node cluster; the wording still has to be right for one or three. */
+const allNodes = () => S.nodes.length === 2 ? 'Both nodes' : 'All nodes';
 
 /* ================= API ================= */
 function tokenProblem(msg) {
@@ -735,7 +735,7 @@ function tokenProblem(msg) {
     '<div class="banner" id="tokBanner" role="alert">' + icon('i-warn') +
     '<div><b>The dashboard can\'t talk to Technitium: its API token is missing or invalid.</b>' +
     (S.ingress ? '<p>Set a valid <span class="mono">technitium_token</span> in the add-on configuration, then restart the add-on.'
-      : '<p>Put a valid token in <span class="mono">TECHNITIUM_TOKEN</span> in /root/technitium-dash/config.env, then restart technitium-dash.service.') +
+      : '<p>Set a valid token in <span class="mono">TECHNITIUM_TOKEN</span> (or <span class="mono">technitium_token</span> in the options file), then restart the dashboard server.') +
     (msg ? ' Server said: ' + esc(msg) : '') + '</p></div></div>');
 }
 async function call(url, opts) {
@@ -853,9 +853,10 @@ async function loadNodes(quiet) {
   if (r.ok && r.data && Array.isArray(r.data.nodes) && r.data.nodes.length) {
     S.nodes = r.data.nodes;
   } else {
-    if (!S.nodes.length) S.nodes = FALLBACK_NODES;
+    // keep whatever was read last; with nothing read yet the node list stays empty
     const why = r.ok ? (r.data && r.data.error) || 'no nodes returned' : r.error;
-    if (!r.token && !quiet) toast('Could not read the cluster state', '<span class="ink2">' + esc(why) + '. Using the known node names.</span>', 'warn');
+    S.nodesErr = String(why || '').replace(/\.$/, '');
+    if (!r.token && !quiet) toast('Could not read the cluster state', '<span class="ink2">' + esc(S.nodesErr) + '.</span>', 'warn');
   }
   renderNodes();
 }
@@ -869,7 +870,9 @@ function renderNodes() {
     el.querySelector('span').textContent = n.short;
   };
   setPair($('#pairA'), a, 0); setPair($('#pairB'), b, 1);
-  $('#nodeStrip').innerHTML = S.nodes.map((n, i) => {
+  $('#nodeStrip').innerHTML = !S.nodes.length
+    ? '<div class="empty">No nodes to show' + (S.nodesErr ? ': ' + esc(S.nodesErr) : '') + '. Check the Technitium URL and token in the configuration.</div>'
+    : S.nodes.map((n, i) => {
     const down = isDown(n);
     return '<div class="node' + (down ? ' down' : '') + '" style="--nc:' + nodeColor(i) + '">' +
       '<div class="glyph">' + esc((n.short || '?').charAt(0).toUpperCase()) + '</div>' +
@@ -880,7 +883,7 @@ function renderNodes() {
       (n.lastSeen && n.state !== 'Self' ? '<span>seen ' + esc(ago(n.lastSeen)) + '</span>' : '') + '</div></div>';
   }).join('');
   const sel = $('#logNode'), cur = sel.value;
-  sel.innerHTML = '<option value="">Both nodes</option>' + S.nodes.map(n => '<option value="' + esc(n.name) + '">' + esc(n.short) + '</option>').join('');
+  sel.innerHTML = '<option value="">' + allNodes() + '</option>' + S.nodes.map(n => '<option value="' + esc(n.name) + '">' + esc(n.short) + '</option>').join('');
   sel.value = cur;
   renderDomNodes();
   renderFlushRow();
@@ -1196,7 +1199,7 @@ async function loadLog() {
 /* ================= block / allow ================= */
 function domTargets() { return S.domTarget === 'all' ? S.nodes : S.nodes.filter(n => n.short === S.domTarget); }
 function renderDomNodes() {
-  const opts = [['all', 'Both nodes']].concat(S.nodes.map(n => [n.short, n.short + ' only']));
+  const opts = [['all', allNodes()]].concat(S.nodes.map(n => [n.short, n.short + ' only']));
   $('#domNodes').innerHTML = opts.map(([v, l]) => '<button type="button" data-t="' + esc(v) + '" aria-pressed="' + (S.domTarget === v) + '">' + esc(l) + '</button>').join('');
 }
 $('#domNodes').addEventListener('click', e => {
@@ -1265,10 +1268,27 @@ async function loadBlocking(quiet) {
   if (S.view === 'blocking') renderBlocking();
 }
 function pausedTill(b) { const t = b && b.temporaryDisableBlockingTill ? Date.parse(b.temporaryDisableBlockingTill) : 0; return t > Date.now() ? t : 0; }
+/* A pause that ran out in the last minute or so, where this page hasn't yet heard the node turn blocking back on. */
+function resuming(b) {
+  const t = b && b.ok && !b.enableBlocking && b.temporaryDisableBlockingTill ? Date.parse(b.temporaryDisableBlockingTill) : 0;
+  return t > 0 && t <= Date.now() && Date.now() - t < 90000;
+}
 function bState(b) {
   if (!b || !b.ok) return 'unk';
   if (pausedTill(b)) return 'paused';
+  if (resuming(b)) return 'resuming';
   return b.enableBlocking ? 'on' : 'off';
+}
+/* A pause or resume reaches the other nodes a few seconds later, and a pause ends on each node by itself.
+   Re-read until every reachable node is in the wanted state, then stop. */
+let settleTimer = 0;
+function settleBlocking(want, tries, wait) {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(async () => {
+    await loadBlocking(true);
+    const up = (S.blocking && S.blocking.nodes || []).filter(b => b.ok);
+    if (tries > 1 && !(up.length && up.every(b => bState(b) === want))) settleBlocking(want, tries - 1, 4000);
+  }, wait);
 }
 const PAUSE_MIN = [5, 15, 30, 60];
 function renderPauseRow() {
@@ -1290,6 +1310,7 @@ async function pauseOrResume(minutes) {
     '<span class="ink2">' + esc(String(r.error || '').replace(/\.$/, '')) + (/denied/i.test(r.error || '') ? '. Give the dashboard user Modify on the Settings section in Technitium.' : '') + '</span>', 'bad');
   await loadBlocking(true);
   renderPauseRow();
+  if (r.ok) settleBlocking(minutes ? 'paused' : 'on', 6, 4000);
 }
 $('#pauseRow').addEventListener('click', async e => {
   const b = e.target.closest('[data-pause],[data-resume]'); if (!b) return;
@@ -1303,8 +1324,9 @@ function renderBlocking() {
   $('#bnodes').innerHTML = list.map(b => {
     const i = nodeIdx(b.short), st = bState(b), till = pausedTill(b);
     const s = S.stats[b.name] && S.stats[b.name].ok ? S.stats[b.name].data.stats : null;
-    const word = { on: icon('i-check') + 'Blocking on', paused: icon('i-pause') + 'Paused', off: icon('i-x') + 'Blocking off', unk: icon('i-warn') + 'Unknown' }[st];
-    const sub = st === 'paused' ? 'Resumes in <b data-till="' + till + '">' + clock(till - Date.now()) + '</b> at ' + esc(tFmt.format(new Date(till)))
+    const word = { on: icon('i-check') + 'Blocking on', paused: icon('i-pause') + 'Paused', resuming: icon('i-pause') + 'Resuming', off: icon('i-x') + 'Blocking off', unk: icon('i-warn') + 'Unknown' }[st];
+    const sub = st === 'resuming' ? 'The pause has ended. Waiting for this node to confirm blocking is back on.'
+      : st === 'paused' ? 'Resumes in <b data-till="' + till + '">' + clock(till - Date.now()) + '</b> at ' + esc(tFmt.format(new Date(till)))
       : st === 'off' ? 'Turned off in settings on this node. Queries are not filtered.'
       : st === 'unk' ? esc(b.error || 'No answer from this node')
       : 'Filtering queries with ' + esc(b.blockingType || 'the configured') + ' answers.';
@@ -1323,11 +1345,14 @@ function paintBlockPill() {
   pill.className = 'pill ok';
   if (!list.length) { pill.innerHTML = icon('i-shield') + '<span>Blocking</span>' + chev; return; }
   const paused = list.map(pausedTill).filter(Boolean);
-  const off = list.filter(b => b.ok && !b.enableBlocking);
+  const off = list.filter(b => bState(b) === 'off');
   const unk = list.filter(b => !b.ok);
   if (paused.length) {
     pill.className = 'pill warn';
     pill.innerHTML = icon('i-pause') + '<span>Paused <span data-till="' + Math.min(...paused) + '">' + clock(Math.min(...paused) - Date.now()) + '</span></span>' + chev;
+  } else if (list.some(resuming)) {
+    pill.className = 'pill warn';
+    pill.innerHTML = icon('i-pause') + '<span>Resuming…</span>' + chev;
   } else if (off.length) {
     pill.className = 'pill bad';
     pill.innerHTML = icon('i-x') + '<span>Off on ' + esc(off.map(b => b.short).join(', ')) + '</span>' + chev;
@@ -1341,7 +1366,7 @@ function paintBlockPill() {
   if (!m.hidden && !m.querySelector('button:disabled')) renderBlkMenu();
 }
 function renderFlushRow() {
-  $('#flushRow').innerHTML = '<button class="btn" data-flush="all">Flush both nodes</button>' +
+  $('#flushRow').innerHTML = '<button class="btn" data-flush="all">Flush ' + allNodes().toLowerCase() + '</button>' +
     S.nodes.map(n => '<button class="btn" data-flush="' + esc(n.short) + '">Flush ' + esc(n.short) + '</button>').join('');
 }
 $('#flushRow').addEventListener('click', async e => {
@@ -1377,6 +1402,7 @@ function paintPair() {
   if (!d || d._err) { p.dataset.sync = 'unk'; t.textContent = d ? 'check failed' : 'checking'; c.classList.add('hide'); return; }
   const n = diffCount(d);
   if (d.ok) { p.dataset.sync = 'ok'; t.textContent = 'in sync'; c.classList.add('hide'); p.title = 'Nodes in sync. Open drift check.'; }
+  else if (!n) { p.dataset.sync = 'unk'; t.textContent = 'incomplete'; c.classList.add('hide'); p.title = 'The drift check could not finish. Open drift check.'; }
   else { p.dataset.sync = 'drift'; t.textContent = n + ' differ' + (n === 1 ? 's' : ''); c.textContent = n; c.classList.remove('hide'); p.title = n + ' differences between nodes. Open drift check.'; }
 }
 function val(v, zone) {
@@ -1393,21 +1419,24 @@ function renderDrift() {
   const secs = d.sections || [];
   const n = diffCount(d), bad = secs.filter(s => !s.ok);
   const when = d.generatedAt ? 'Checked ' + ago(d.generatedAt) + ' (' + tFmt.format(new Date(d.generatedAt)) + ')' : '';
-  let h = '<div class="verdict ' + (d.ok ? 'ok' : 'drift') + '"><div class="seal">' + icon(d.ok ? 'i-check' : 'i-warn') + '</div>' +
-    '<h2>' + (d.ok ? 'Nodes in sync' : n + ' difference' + (n === 1 ? '' : 's') + ' between nodes') + '</h2>' +
-    '<p>' + (d.ok ? esc(names.join(' and ')) + ' match across ' + secs.length + ' sections. ' : esc(bad.length) + ' of ' + secs.length + ' sections differ. Some settings are per node and do not sync; fix them on the node that is wrong. ') + esc(when) + '</p>' +
+  const part = !d.ok && !n;  // nothing differs, but some of it couldn't be checked
+  let h = '<div class="verdict ' + (d.ok ? 'ok' : part ? 'unk' : 'drift') + '"><div class="seal">' + icon(d.ok ? 'i-check' : 'i-warn') + '</div>' +
+    '<h2>' + (d.ok ? 'Nodes in sync' : part ? 'Check incomplete' : n + ' difference' + (n === 1 ? '' : 's') + ' between nodes') + '</h2>' +
+    '<p>' + (d.ok ? esc(names.join(' and ')) + ' match across ' + secs.length + ' sections. '
+      : part ? 'No differences found, but ' + esc(bad.length) + ' of ' + secs.length + ' sections could not be checked, usually because a node did not answer. '
+      : esc(bad.filter(s => (s.diffs || []).length).length) + ' of ' + secs.length + ' sections differ. Some settings are per node and do not sync; fix them on the node that is wrong. ') + esc(when) + '</p>' +
     '<button class="btn re" id="driftRe">' + icon('i-refresh').replace('<svg', '<svg width="15" height="15"') + 'Check again</button></div>';
   h += '<div class="secs">' + secs.map(s => '<span class="chip ' + (s.ok ? 'ok' : 'warn') + '">' + icon(s.ok ? 'i-check' : 'i-warn').replace('<svg', '<svg width="12" height="12"') +
-    esc(s.title) + (s.ok ? '' : ' <span>' + (s.diffs || []).length + '</span>') + '</span>').join('') + '</div>';
+    esc(s.title) + (s.ok ? '' : ' <span>' + ((s.diffs || []).length || 'not checked') + '</span>') + '</span>').join('') + '</div>';
   if (d.errors && d.errors.length) {
     h += '<div class="panel dsec"><div class="phead"><h3>Some checks could not run</h3><span class="badge" style="color:var(--bad)">' + icon('i-warn') + d.errors.length + '</span></div><ul class="errs">' +
-      d.errors.map(e => '<li>' + esc(typeof e === 'string' ? e : JSON.stringify(e)) + '</li>').join('') + '</ul></div>';
+      d.errors.map(e => '<li>' + esc(typeof e === 'string' ? e : (e.node ? e.node + ', ' : '') + (e.section || 'check') + ': ' + e.error) + '</li>').join('') + '</ul></div>';
   }
   // differing sections first, in-sync ones collapsed to one line each
   secs.slice().sort((a, b) => (a.ok ? 1 : 0) - (b.ok ? 1 : 0)).forEach(s => {
     const diffs = s.diffs || [];
     h += '<div class="panel dsec ' + (s.ok ? 'ok' : 'bad') + '"><div class="phead"><h3>' + esc(s.title) + '</h3><span class="badge">' +
-      (s.ok ? icon('i-check') + 'Same on both' : icon('i-warn') + diffs.length + ' differ' + (diffs.length === 1 ? 's' : '')) + '</span></div>';
+      (s.ok ? icon('i-check') + (names.length === 2 ? 'Same on both' : 'Same on all') : icon('i-warn') + (diffs.length ? diffs.length + ' differ' + (diffs.length === 1 ? 's' : '') : 'Could not check')) + '</span></div>';
     if (diffs.length) {
       const zone = s.id === 'allowed' || s.id === 'blocked';
       h += '<table class="dt"><thead><tr><th style="width:34%">' + (zone ? 'Domain' : 'Setting') + '</th>' +
@@ -1494,7 +1523,8 @@ function tick() {
     if (left <= 0) { el.removeAttribute('data-till'); expired = true; return; }
     el.textContent = clock(left);
   });
-  if (expired) { paintBlockPill(); if (S.view === 'blocking') renderBlocking(); }
+  // a pause ran out: show "Resuming" now, then ask the nodes instead of waiting for the next refresh
+  if (expired) { paintBlockPill(); if (S.view === 'blocking') renderBlocking(); settleBlocking('on', 5, 2000); }
   updateAge(); paintUpd();
 }
 setInterval(tick, 1000);
@@ -1504,7 +1534,12 @@ setInterval(tick, 1000);
   paintThemeBtn();
   paintRefreshSel();
   const cfg = await aget('api/config');
-  aget('api/health').then(r => { if (r.ok && r.data && r.data.tokenConfigured === false) tokenProblem('no token configured'); });
+  aget('api/health').then(r => {
+    if (!r.ok || !r.data) return;
+    if (r.data.tokenConfigured === false) tokenProblem('no token configured');
+    else if (r.data.urlConfigured === false) $('#banners').insertAdjacentHTML('beforeend',
+      '<div class="banner" role="alert">' + icon('i-warn') + '<div><b>No Technitium address is set.</b><p>Set <span class="mono">technitium_url</span> to your primary node, for example <span class="mono">http://192.168.1.10:5380</span>, then restart.</p></div></div>');
+  });
   if (cfg.ok && cfg.data) {
     const c = +cfg.data.cacheSeconds;
     if (c > 0) RF.floor = c;

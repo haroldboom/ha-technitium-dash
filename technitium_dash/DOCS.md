@@ -61,12 +61,20 @@ to the primary, which answers "User already exists". This step won't be needed o
 
 | Option | Default | |
 |---|---|---|
-| `technitium_url` | `http://192.168.1.198:5380` | The **primary** node's web console URL. Secondaries are reached through it. |
+| `technitium_url` | *(required)* | The **primary** node's web console URL, for example `http://192.168.1.10:5380`. Secondaries are reached through it. |
 | `technitium_token` | | The token from step 1. |
 | `api_key` | *(generated)* | The key the integration uses. Leave it empty and one is generated and kept in `/data/api_key`. |
 | `cache_seconds` | `30` | How long Technitium answers are cached. All browsers and the integration share one upstream call per window, and the page's refresh picker won't go below this. |
 
 Start the add-on, then open **Technitium** in the sidebar.
+
+The page is laid out for a **two-node** cluster (one primary, one secondary). A
+single server or a bigger cluster works too: stats, the log, block/allow, blocking
+and the drift check cover every node. Only the sync indicator at the top names
+just the first two.
+
+Home Assistant's watchdog is supported: turn on **Watchdog** on the add-on's Info
+tab and the add-on is restarted if its server stops answering.
 
 ## 3. Add the integration
 
