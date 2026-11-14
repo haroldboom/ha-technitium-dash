@@ -9,7 +9,6 @@ arch:
 init: false
 ingress: true
 ingress_port: 8081
-watchdog: http://[HOST]:[PORT:8081]/api/health
 panel_icon: mdi:dns
 panel_title: Technitium
 hassio_api: true
