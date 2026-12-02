@@ -27,6 +27,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
+# the page's pixel-art pictures: served by exact name only, so no path from a request ever reaches the filesystem
+IMAGES = {f.name for f in (STATIC / "img").glob("*.jpg")}
 sys.path.insert(0, str(HERE))
 import drift  # noqa: E402
 
@@ -481,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.deny("unauthorized", 401)
         if path in ("/", "/index.html"):
             return self.send_static("index.html")
+        if path.startswith("/img/") and path[len("/img/"):] in IMAGES:
+            return self.send_static("img/" + path[len("/img/"):], "image/jpeg", "max-age=86400")
         if path == "/api/health":
             return self.send_json({"ok": True, "tokenConfigured": bool(TOKEN),
                                    "urlConfigured": bool(BASE), "version": VERSION})
@@ -556,14 +560,14 @@ class Handler(BaseHTTPRequestHandler):
         CACHE.drop(lambda k: k == "drift" or (isinstance(k, tuple) and k[0] == "t" and k[1].startswith(section + "/")))
         self.send_json(r)
 
-    def send_static(self, name):
+    def send_static(self, name, ctype="text/html; charset=utf-8", cache="no-cache"):
         f = STATIC / name
         if not f.is_file():
             return self.deny("not found", 404)
         body = f.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         # HA ingress shows the page in a same-origin iframe
         self.send_header("Content-Security-Policy", "frame-ancestors 'self'")

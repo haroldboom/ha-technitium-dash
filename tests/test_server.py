@@ -122,6 +122,16 @@ class ServerTest(unittest.TestCase):
         with mock.patch.object(server, "INGRESS_PROXY", "127.0.0.1"):
             self.assertEqual(self.req("/api/nodes", key=None)[0], 200)
 
+    # --- static
+    def test_images_served_by_exact_name_only(self):
+        h = {"Authorization": "Bearer secret-key"}
+        with urllib.request.urlopen(urllib.request.Request(self.base + "/img/tab_overview.jpg", headers=h), timeout=10) as r:
+            self.assertEqual(r.headers["Content-Type"], "image/jpeg")
+            self.assertTrue(r.read().startswith(b"\xff\xd8"))
+        for bad in ("/img/../server.py", "/img/%2e%2e/server.py", "/img/nope.jpg", "/img/"):
+            self.assertEqual(self.req(bad)[0], 404, bad)
+        self.assertEqual(self.req("/img/tab_overview.jpg", key=None)[0], 401)
+
     # --- caching
     def test_reads_are_cached(self):
         for _ in range(5):

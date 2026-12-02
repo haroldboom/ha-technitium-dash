@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.9
+
+- **New look, to sit alongside a pixel-art Home Assistant dashboard.** Night-purple
+  palette over a pixel-art forest backdrop, translucent pill chips in the header,
+  rounded glass panels, and pill-shaped buttons and inputs.
+- **The tabs are picture tiles** with one-word labels: Overview, Queries, Domains,
+  Blocking, Drift. The full names show as tooltips.
+- **Each node card is a pixel-art picture** with the name, role and version over a
+  bottom fade, plus an Online chip in the corner.
+- The light theme keeps the same pictures on a warm parchment background.
+- The page uses the system font (the one the HA app uses) and no longer loads Google Fonts.
+- The add-on serves the pictures at `img/<name>.jpg`, by exact file name only.
+
 ## 0.3.8
 
 **Updating:** `technitium_url` no longer has a built-in default. Your saved address is

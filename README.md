@@ -155,3 +155,6 @@ Technitium logo, redrawn from `DnsServerCore/www/img/logo.png` in
 [TechnitiumSoftware/DnsServer](https://github.com/TechnitiumSoftware/DnsServer) (GPL-3.0).
 It's used only to show which server this connects to. The MIT license covers this
 project's code, not the logo.
+
+The dashboard's pixel-art pictures (`technitium_dash/app/static/img/`) were made for this
+project with Google Gemini image generation.
