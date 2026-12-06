@@ -129,23 +129,20 @@ h3 { font-size: 15px; }
 /* ---------- header ---------- */
 header.top { position: relative; z-index: 20; padding-top: 12px; }
 .bar { display: flex; align-items: center; gap: 10px; min-height: 52px; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
-.bar .pair { margin-right: auto; }
+.bar .blkwrap { margin-right: auto; }
 
-/* the node-pair link: the signature element */
-.pair {
-  display: inline-flex; align-items: center; gap: 0; height: 44px;
-  background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shadow);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  border-radius: 999px; padding: 0 16px 0 14px; cursor: pointer; color: var(--ink);
+/* the node pair: the signature element. Two picture tiles (like the house dashboard's room tiles)
+   joined by the sync badge, which sits on a short line across the gap and opens the drift check. */
+.pair { position: relative; padding-top: 4px; }
+.pair .nodes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.pair .link {
+  position: absolute; left: 50%; top: 26px; transform: translate(-50%, -50%); z-index: 2; /* up in the picture, clear of the names */
+  width: 84px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit;
 }
-.pair .nd { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14px; }
-.pair .nd > span { color: var(--ink); }
-.pair .nd i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; display: inline-block; box-shadow: 0 0 8px currentColor; }
-.pair .nd.down { opacity: .45; }
-.pair .link { position: relative; width: 92px; height: 18px; margin: 0 8px; }
+.pair.multi .link { position: relative; left: auto; top: auto; transform: none; display: block; margin: 6px auto 0; }
 .pair .link::before {
   content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px;
-  background: var(--ink-3); border-radius: 2px;
+  background: var(--ink-3); border-radius: 2px; box-shadow: 0 0 6px rgba(0, 0, 0, .6);
 }
 .pair[data-sync="ok"] .link::before { background: var(--ok); }
 .pair[data-sync="drift"] .link::before {
@@ -154,10 +151,12 @@ header.top { position: relative; z-index: 20; padding-top: 12px; }
 .pair .link em {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1;
-  background: var(--surface); padding: 2px 6px; border-radius: 999px; border: 1px solid var(--line);
-  color: var(--ink-2); white-space: nowrap;
+  background: var(--surface); padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--ink-2); white-space: nowrap; box-shadow: 0 1px 6px rgba(0, 0, 0, .5);
   z-index: 1; /* above the travelling pulse, which runs along the line and passes behind the label */
 }
+.pair .link:focus-visible { outline: none; }
+.pair .link:focus-visible em { outline: 2px solid var(--ink); outline-offset: 2px; }
 .pair[data-sync="ok"] .link em { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .pair[data-sync="drift"] .link em { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
 .pair[data-sync="ok"] .link::after {
@@ -166,12 +165,8 @@ header.top { position: relative; z-index: 20; padding-top: 12px; }
   animation: pulse 3.2s ease-in-out infinite;
 }
 @media (max-width: 600px) {
-  /* two rows: the sync pair across the top, then blocking on the left and the refresh controls on the right */
+  /* blocking on the left, the refresh controls on the right */
   .bar { gap: 8px; }
-  .bar .pair { flex: 1 1 100%; min-width: 0; height: 44px; padding: 0 14px; margin-right: 0; justify-content: space-between; }
-  .pair .nd { min-width: 0; }
-  .pair .nd > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pair .link { flex: 1 1 auto; width: auto; min-width: 52px; margin: 0 8px; }
   #blkWrap { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; }
   #blkPill { min-width: 0; }
   #blkPill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -306,27 +301,32 @@ section.view.on { display: block; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
 @media (max-width: 960px) { .grid3 { grid-template-columns: minmax(0, 1fr); } }
 
-/* node strip: picture banners like the room tiles (name and status over a bottom fade) */
-.nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+/* node tiles: name and role over a bottom fade, status as a presence dot on the letter (details in the tooltip) */
 .node {
-  position: relative; display: grid; grid-template-columns: auto 1fr auto; gap: 0 10px; align-items: end; align-content: end;
-  min-height: 112px; padding: 12px 14px; border-radius: var(--r-card); overflow: hidden; color: #fff;
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: end; align-content: end;
+  height: 76px; padding: 8px 10px; border-radius: var(--r-tile); overflow: hidden; color: #fff;
   background: var(--pic-fade), var(--pic, none) center / cover no-repeat #1b1625; image-rendering: pixelated;
   box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, .1); text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
 }
-.node.skel { display: block; min-height: 0; background: var(--glass); color: var(--ink-3); text-shadow: none; }
-.node .glyph { grid-row: span 2; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; align-self: end;
-  background: rgba(18, 15, 26, .82); border: 2px solid var(--nc); color: var(--nc); font-weight: 800; font-size: 16px;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--nc) 55%, transparent); text-shadow: none; }
-.node .nm { font-weight: 800; font-size: 20px; letter-spacing: -.01em; line-height: 1.1; }
-.node .meta { font-size: 12.5px; color: rgba(255, 255, 255, .82); grid-column: 2 / 3; display: flex; gap: 2px 10px; flex-wrap: wrap; }
+.node.skel { background: var(--glass); }
+.node .glyph { position: relative; grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; align-self: center;
+  background: rgba(18, 15, 26, .82); border: 2px solid var(--nc); color: var(--nc); font-weight: 800; font-size: 13px;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--nc) 55%, transparent); text-shadow: none; }
+.node .nm { font-weight: 800; font-size: 16px; letter-spacing: -.01em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node .meta { font-size: 12px; color: rgba(255, 255, 255, .82); display: flex; gap: 0 8px; white-space: nowrap; overflow: hidden; }
+.node .meta .vwarn { color: #ffd27a; }
 .node .st {
-  position: absolute; top: 12px; right: 12px; font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;
-  color: #8ff0ad; background: rgba(18, 15, 26, .82); border: 1px solid rgba(255, 255, 255, .12); padding: 4px 10px; border-radius: 999px; text-shadow: none;
+  position: absolute; right: -4px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%;
+  background: #8ff0ad; border: 2px solid #120f1a; box-shadow: 0 0 6px #8ff0ad;
 }
-.node .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }
-.node.down { filter: grayscale(.8) brightness(.7); }
-.node.down .st { color: #ff9d96; }
+.node .st.warn { background: #ffd27a; box-shadow: 0 0 6px #ffd27a; }
+.node .meta .bad { color: #ff9d96; font-weight: 700; }
+.node .nm, .node .meta { position: relative; }
+.node.down::before { content: ""; position: absolute; inset: 0; backdrop-filter: grayscale(.85) brightness(.6); -webkit-backdrop-filter: grayscale(.85) brightness(.6); }
+.node.down .glyph { border-color: rgba(255, 255, 255, .45); color: rgba(255, 255, 255, .7); box-shadow: none; }
+.node.down .st { background: #ff9d96; box-shadow: none; }
+.pair .empty { padding: 14px 8px; }
+@media (min-width: 700px) { .pair .link { top: 30px; } .node { height: 92px; padding: 10px 14px; } .node .nm { font-size: 18px; } .node .glyph { width: 34px; height: 34px; font-size: 15px; } }
 
 /* stats */
 .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -567,13 +567,14 @@ footer #themeBtn { margin-top: 12px; font-size: 13px; height: 38px; text-shadow:
 </svg>
 
 <header class="top">
-  <div class="wrap bar">
+  <div class="wrap">
     <h1 class="sr">Technitium cluster</h1>
-    <button class="pair" id="pair" data-sync="unk" title="Open drift check" aria-label="Sync status between nodes">
-      <span class="nd" id="pairA" style="color:var(--n0)"><i></i><span>primary</span></span>
-      <span class="link"><em id="pairTxt">checking</em></span>
-      <span class="nd" id="pairB" style="color:var(--n1)"><i></i><span>secondary</span></span>
-    </button>
+    <div class="pair" id="pair" data-sync="unk">
+      <div class="nodes" id="nodeStrip"><div class="node skel"></div><div class="node skel"></div></div>
+      <button class="link" id="pairBtn" title="Open drift check" aria-label="Sync between nodes: checking. Open drift check"><em id="pairTxt">checking</em></button>
+    </div>
+  </div>
+  <div class="wrap bar">
     <div class="blkwrap" id="blkWrap">
       <button class="pill ok" id="blkPill" title="Pause or resume blocking" aria-haspopup="menu" aria-expanded="false" aria-controls="blkMenu"><svg><use href="#i-shield"/></svg><span>Blocking</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div class="menu" id="blkMenu" role="menu" hidden></div>
@@ -604,9 +605,7 @@ footer #themeBtn { margin-top: 12px; font-size: 13px; height: 38px; text-shadow:
 <main class="wrap">
   <!-- ============ OVERVIEW ============ -->
   <section class="view" id="v-overview" aria-label="Overview">
-    <div class="nodes" id="nodeStrip"><div class="node skel">Loading nodes…</div></div>
-
-    <div class="panel" style="margin-top:14px">
+    <div class="panel">
       <div class="phead">
         <h2>Cluster traffic</h2>
         <span class="sub" id="statsAge"></span>
@@ -847,7 +846,7 @@ function route() {
   if (S.view === 'drift') loadDrift();
 }
 window.addEventListener('hashchange', route);
-$('#pair').addEventListener('click', () => { location.hash = '#drift'; });
+$('#pairBtn').addEventListener('click', () => { location.hash = '#drift'; });
 /* blocking pill: a menu to pause for a while, or resume */
 function blkMenuOpen(open) {
   const m = $('#blkMenu'), p = $('#blkPill');
@@ -892,26 +891,22 @@ async function loadNodes(quiet) {
   renderNodes();
 }
 function renderNodes() {
-  const [a, b] = S.nodes;
-  const setPair = (el, n, i) => {
-    if (!n) { el.classList.add('hide'); return; }
-    el.classList.remove('hide');
-    el.style.color = nodeColor(i);
-    el.classList.toggle('down', isDown(n));
-    el.querySelector('span').textContent = n.short;
-  };
-  setPair($('#pairA'), a, 0); setPair($('#pairB'), b, 1);
+  const vers = new Set(S.nodes.map(n => n.version).filter(Boolean));
+  $('#pair').classList.toggle('multi', S.nodes.length !== 2);
   $('#nodeStrip').innerHTML = !S.nodes.length
     ? '<div class="empty">No nodes to show' + (S.nodesErr ? ': ' + esc(S.nodesErr) : '') + '. Check the Technitium URL and token in the configuration.</div>'
     : S.nodes.map((n, i) => {
     const down = isDown(n);
-    return '<div class="node' + (down ? ' down' : '') + '" style="--nc:' + nodeColor(i) + ';--pic:url(img/node' + (i ? 1 : 0) + '.jpg)">' +
-      '<div class="glyph">' + esc((n.short || '?').charAt(0).toUpperCase()) + '</div>' +
+    const st = down ? 'Unreachable' : (n.state === 'Self' || n.state === 'Connected') ? 'Online' : n.state || 'Unknown';
+    // the tile shows name, role and a status dot; the rest is in the tooltip. Version only shows when the nodes disagree.
+    const tip = [n.short + ': ' + st, n.role, n.ip, n.version && 'v' + n.version,
+      n.lastSeen && n.state !== 'Self' && 'seen ' + ago(n.lastSeen)].filter(Boolean).join(' · ');
+    return '<div class="node' + (down ? ' down' : '') + '" title="' + esc(tip) + '" style="--nc:' + nodeColor(i) + ';--pic:url(img/node' + (i ? 1 : 0) + '.jpg)">' +
+      '<div class="glyph"><span aria-hidden="true">' + esc((n.short || '?').charAt(0).toUpperCase()) + '</span>' +
+      '<i class="st' + (st === 'Online' || down ? '' : ' warn') + '"><span class="sr">' + esc(st) + '</span></i></div>' +
       '<div class="nm">' + esc(n.short) + '</div>' +
-      '<div class="st">' + esc(down ? 'Unreachable' : ((n.state === 'Self' || n.state === 'Connected') ? 'Online' : n.state || 'Unknown')) + '</div>' +
-      '<div class="meta"><span>' + esc(n.role || '') + '</span><span class="mono">' + esc(n.ip || '') + '</span>' +
-      (n.version ? '<span>v' + esc(n.version) + '</span>' : '') +
-      (n.lastSeen && n.state !== 'Self' ? '<span>seen ' + esc(ago(n.lastSeen)) + '</span>' : '') + '</div></div>';
+      '<div class="meta">' + (st !== 'Online' ? '<span class="bad">' + esc(st) + '</span>' : '<span>' + esc(n.role || '') + '</span>') +
+      (vers.size > 1 && n.version ? '<span class="vwarn">v' + esc(n.version) + '</span>' : '') + '</div></div>';
   }).join('');
   const sel = $('#logNode'), cur = sel.value;
   sel.innerHTML = '<option value="">' + allNodes() + '</option>' + S.nodes.map(n => '<option value="' + esc(n.name) + '">' + esc(n.short) + '</option>').join('');
@@ -1429,12 +1424,16 @@ async function loadDrift(quiet, force) {
 }
 function diffCount(d) { return (d.sections || []).reduce((a, s) => a + (s.diffs || []).length, 0); }
 function paintPair() {
-  const p = $('#pair'), t = $('#pairTxt'), c = $('#driftCount'), d = S.drift;
-  if (!d || d._err) { p.dataset.sync = 'unk'; t.textContent = d ? 'check failed' : 'checking'; c.classList.add('hide'); return; }
+  const p = $('#pair'), b = $('#pairBtn'), t = $('#pairTxt'), c = $('#driftCount'), d = S.drift;
+  const set = (sync, txt, title) => {
+    p.dataset.sync = sync; t.textContent = txt;
+    b.title = title + ' Open drift check.'; b.setAttribute('aria-label', 'Sync between nodes: ' + txt + '. Open drift check');
+  };
+  if (!d || d._err) { set('unk', d ? 'check failed' : 'checking', d ? 'The drift check failed.' : 'Checking the nodes.'); c.classList.add('hide'); return; }
   const n = diffCount(d);
-  if (d.ok) { p.dataset.sync = 'ok'; t.textContent = 'in sync'; c.classList.add('hide'); p.title = 'Nodes in sync. Open drift check.'; }
-  else if (!n) { p.dataset.sync = 'unk'; t.textContent = 'incomplete'; c.classList.add('hide'); p.title = 'The drift check could not finish. Open drift check.'; }
-  else { p.dataset.sync = 'drift'; t.textContent = n + ' differ' + (n === 1 ? 's' : ''); c.textContent = n; c.classList.remove('hide'); p.title = n + ' differences between nodes. Open drift check.'; }
+  if (d.ok) { set('ok', 'in sync', 'Nodes in sync.'); c.classList.add('hide'); }
+  else if (!n) { set('unk', 'incomplete', 'The drift check could not finish.'); c.classList.add('hide'); }
+  else { set('drift', n + ' differ' + (n === 1 ? 's' : ''), n + ' differences between nodes.'); c.textContent = n; c.classList.remove('hide'); }
 }
 function val(v, zone) {
   if (v === null || v === undefined) return '<span class="miss">missing</span>';

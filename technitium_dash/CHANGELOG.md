@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.10
+
+- **The nodes and the sync check are one compact row.** The two node pictures now sit
+  side by side at the top of every tab, joined by the in-sync badge (tap it for the drift
+  check). This replaces the separate sync pill and the tall node cards on the Overview.
+- **Each node tile shows its name and role, plus a status dot on its letter.** The "Online"
+  chip and the "seen just now" line are gone. IP, version and last-seen time are in the
+  tile's tooltip. A node that can't be reached goes grey and says Unreachable.
+- The version only shows on the tiles when the nodes run different versions.
+
 ## 0.3.9
 
 - **New look, to sit alongside a pixel-art Home Assistant dashboard.** Night-purple
