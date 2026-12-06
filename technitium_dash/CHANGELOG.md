@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.12
+
+- **The in-sync glint sweeps left to right**, from one node to the other, instead of
+  running down the bar.
+- **The "in sync" label holds still while the glint moves.** The animation used to make
+  the browser redraw the bar on every frame, which could nudge the sideways text on iPhone.
+
 ## 0.3.11
 
 - **Blocking and refresh are back at the top of the page**, above the node pictures.
