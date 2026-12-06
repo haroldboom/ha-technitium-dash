@@ -153,6 +153,7 @@ header.top { position: relative; z-index: 20; padding-top: 12px; }
   box-shadow: 0 2px 10px rgba(0, 0, 0, .55), 0 0 12px color-mix(in srgb, var(--ok) 55%, transparent);
 }
 .pair[data-sync="drift"] .link { color: var(--warn); border: 2px dashed var(--warn); }
+.pair[data-sync="down"] .link { color: #ff9d96; border: 2px dashed #ff9d96; }
 /* a glint that travels down the bar (behind the label) while the nodes are in sync */
 .pair[data-sync="ok"] .link::after {
   content: ""; position: absolute; left: 0; right: 0; top: 0; height: 16px;
@@ -915,6 +916,7 @@ function renderNodes() {
   sel.value = cur;
   renderDomNodes();
   renderFlushRow();
+  paintPair();
 }
 
 /* ================= overview ================= */
@@ -1431,6 +1433,12 @@ function paintPair() {
     p.dataset.sync = sync; t.textContent = txt;
     b.title = title + ' Open drift check.'; b.setAttribute('aria-label', 'Sync between nodes: ' + txt + '. Open drift check');
   };
+  // a node that can't be reached can't be in sync, whatever the last drift check said
+  const down = S.nodes.filter(isDown);
+  if (down.length) {
+    set('down', 'offline', down.map(n => n.short).join(' and ') + (down.length === 1 ? ' is' : ' are') + ' unreachable, so sync can\'t be checked.');
+    c.classList.add('hide'); return;
+  }
   if (!d || d._err) { set('unk', d ? 'failed' : 'checking', d ? 'The drift check failed.' : 'Checking the nodes.'); c.classList.add('hide'); return; }
   const n = diffCount(d);
   if (d.ok) { set('ok', 'in sync', 'Nodes in sync.'); c.classList.add('hide'); }

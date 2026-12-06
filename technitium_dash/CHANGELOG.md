@@ -7,6 +7,8 @@
   them: green with a moving glint when the nodes are in sync, dashed amber when they
   differ. Tap it for the drift check. Its short labels are "failed" and "partial"
   (the tooltip explains them).
+- **A node that can't be reached never shows as in sync.** The bar turns dashed red and
+  says "offline" as soon as a node is unreachable, without waiting for the next drift check.
 
 ## 0.3.10
 
