@@ -132,38 +132,40 @@ header.top { position: relative; z-index: 20; padding-top: 12px; }
 .bar .blkwrap { margin-right: auto; }
 
 /* the node pair: the signature element. Two picture tiles (like the house dashboard's room tiles)
-   joined by the sync badge, which sits on a short line across the gap and opens the drift check. */
-.pair { position: relative; padding-top: 4px; }
-.pair .nodes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+   clasped together by an upright sync bar that runs the full height between them and opens the drift check. */
+.pair { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); padding-top: 2px; }
+.pair .nodes { display: contents; }
+.pair .node:nth-child(1) { grid-column: 1; grid-row: 1; }
+.pair .node:nth-child(2) { grid-column: 3; grid-row: 1; }
 .pair .link {
-  position: absolute; left: 50%; top: 26px; transform: translate(-50%, -50%); z-index: 2; /* up in the picture, clear of the names */
-  width: 84px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; font: inherit;
-}
-.pair.multi .link { position: relative; left: auto; top: auto; transform: none; display: block; margin: 6px auto 0; }
-.pair .link::before {
-  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px;
-  background: var(--ink-3); border-radius: 2px; box-shadow: 0 0 6px rgba(0, 0, 0, .6);
-}
-.pair[data-sync="ok"] .link::before { background: var(--ok); }
-.pair[data-sync="drift"] .link::before {
-  background: repeating-linear-gradient(90deg, var(--warn) 0 7px, transparent 7px 12px);
+  grid-column: 2; grid-row: 1; position: relative; z-index: 2; margin: 0 -7px; overflow: hidden;
+  display: grid; place-items: center; padding: 0; cursor: pointer; font: inherit;
+  border-radius: 13px; border: 2px solid var(--ink-3); color: var(--ink-2);
+  background: rgba(18, 15, 26, .9); box-shadow: 0 2px 10px rgba(0, 0, 0, .55);
 }
 .pair .link em {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1;
-  background: var(--surface); padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line);
-  color: var(--ink-2); white-space: nowrap; box-shadow: 0 1px 6px rgba(0, 0, 0, .5);
-  z-index: 1; /* above the travelling pulse, which runs along the line and passes behind the label */
+  position: relative; z-index: 1; writing-mode: vertical-rl; transform: rotate(180deg);
+  font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .06em; line-height: 1; white-space: nowrap;
 }
-.pair .link:focus-visible { outline: none; }
-.pair .link:focus-visible em { outline: 2px solid var(--ink); outline-offset: 2px; }
-.pair[data-sync="ok"] .link em { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
-.pair[data-sync="drift"] .link em { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.pair[data-sync="ok"] .link {
+  color: var(--ok); border-color: var(--ok);
+  background: linear-gradient(90deg, rgba(18, 15, 26, .9), color-mix(in srgb, var(--ok) 22%, rgba(18, 15, 26, .9)), rgba(18, 15, 26, .9));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .55), 0 0 12px color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.pair[data-sync="drift"] .link { color: var(--warn); border: 2px dashed var(--warn); }
+/* a glint that travels down the bar (behind the label) while the nodes are in sync */
 .pair[data-sync="ok"] .link::after {
-  content: ""; position: absolute; top: 50%; left: 0; width: 10px; height: 2px; margin-top: -1px;
-  background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: 2px;
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 16px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ok) 45%, transparent), transparent);
   animation: pulse 3.2s ease-in-out infinite;
 }
+.pair .link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* anything other than two nodes: tiles in a row, the sync bar lies flat underneath */
+.pair.multi { display: block; }
+.pair.multi .nodes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.pair.multi .link { display: block; margin: 8px auto 0; height: 26px; padding: 0 12px; }
+.pair.multi .link em { writing-mode: horizontal-tb; transform: none; }
+.pair.multi .link::after { display: none; }
 @media (max-width: 600px) {
   /* blocking on the left, the refresh controls on the right */
   .bar { gap: 8px; }
@@ -177,7 +179,7 @@ header.top { position: relative; z-index: 20; padding-top: 12px; }
   .rsel::after { right: 9px; }
 }
 @media (max-width: 479px) { .bar .rfr .upd { display: none; } }
-@keyframes pulse { 0% { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { left: calc(100% - 10px); opacity: 0; } }
+@keyframes pulse { 0% { top: -16px; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pair .link::after { animation: none; display: none; } }
 
 .pill {
@@ -326,7 +328,7 @@ section.view.on { display: block; }
 .node.down .glyph { border-color: rgba(255, 255, 255, .45); color: rgba(255, 255, 255, .7); box-shadow: none; }
 .node.down .st { background: #ff9d96; box-shadow: none; }
 .pair .empty { padding: 14px 8px; }
-@media (min-width: 700px) { .pair .link { top: 30px; } .node { height: 92px; padding: 10px 14px; } .node .nm { font-size: 18px; } .node .glyph { width: 34px; height: 34px; font-size: 15px; } }
+@media (min-width: 700px) { .pair .link em { font-size: 12px; } .node { height: 92px; padding: 10px 14px; } .node .nm { font-size: 18px; } .node .glyph { width: 34px; height: 34px; font-size: 15px; } }
 
 /* stats */
 .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -567,14 +569,8 @@ footer #themeBtn { margin-top: 12px; font-size: 13px; height: 38px; text-shadow:
 </svg>
 
 <header class="top">
-  <div class="wrap">
-    <h1 class="sr">Technitium cluster</h1>
-    <div class="pair" id="pair" data-sync="unk">
-      <div class="nodes" id="nodeStrip"><div class="node skel"></div><div class="node skel"></div></div>
-      <button class="link" id="pairBtn" title="Open drift check" aria-label="Sync between nodes: checking. Open drift check"><em id="pairTxt">checking</em></button>
-    </div>
-  </div>
   <div class="wrap bar">
+    <h1 class="sr">Technitium cluster</h1>
     <div class="blkwrap" id="blkWrap">
       <button class="pill ok" id="blkPill" title="Pause or resume blocking" aria-haspopup="menu" aria-expanded="false" aria-controls="blkMenu"><svg><use href="#i-shield"/></svg><span>Blocking</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
       <div class="menu" id="blkMenu" role="menu" hidden></div>
@@ -587,6 +583,12 @@ footer #themeBtn { margin-top: 12px; font-size: 13px; height: 38px; text-shadow:
           <option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 h</option>
         </select></label>
       <button class="icon-btn" id="rfrBtn" aria-label="Refresh now" title="Refresh now"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="pair" id="pair" data-sync="unk">
+      <div class="nodes" id="nodeStrip"><div class="node skel"></div><div class="node skel"></div></div>
+      <button class="link" id="pairBtn" title="Open drift check" aria-label="Sync between nodes: checking. Open drift check"><em id="pairTxt">checking</em></button>
     </div>
   </div>
   <div class="wrap">
@@ -1429,10 +1431,10 @@ function paintPair() {
     p.dataset.sync = sync; t.textContent = txt;
     b.title = title + ' Open drift check.'; b.setAttribute('aria-label', 'Sync between nodes: ' + txt + '. Open drift check');
   };
-  if (!d || d._err) { set('unk', d ? 'check failed' : 'checking', d ? 'The drift check failed.' : 'Checking the nodes.'); c.classList.add('hide'); return; }
+  if (!d || d._err) { set('unk', d ? 'failed' : 'checking', d ? 'The drift check failed.' : 'Checking the nodes.'); c.classList.add('hide'); return; }
   const n = diffCount(d);
   if (d.ok) { set('ok', 'in sync', 'Nodes in sync.'); c.classList.add('hide'); }
-  else if (!n) { set('unk', 'incomplete', 'The drift check could not finish.'); c.classList.add('hide'); }
+  else if (!n) { set('unk', 'partial', 'The drift check could not finish.'); c.classList.add('hide'); }
   else { set('drift', n + ' differ' + (n === 1 ? 's' : ''), n + ' differences between nodes.'); c.textContent = n; c.classList.remove('hide'); }
 }
 function val(v, zone) {

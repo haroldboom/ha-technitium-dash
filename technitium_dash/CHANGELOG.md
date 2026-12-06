@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.11
+
+- **Blocking and refresh are back at the top of the page**, above the node pictures.
+- **The sync status joins the two node pictures.** It is now an upright bar between
+  them: green with a moving glint when the nodes are in sync, dashed amber when they
+  differ. Tap it for the drift check. Its short labels are "failed" and "partial"
+  (the tooltip explains them).
+
 ## 0.3.10
 
 - **The nodes and the sync check are one compact row.** The two node pictures now sit
