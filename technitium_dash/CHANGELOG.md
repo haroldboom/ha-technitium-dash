@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.13
+
+- **The Drift tab no longer lists every section twice.** Sections that match are a row of
+  green chips under the verdict; only a section that differs, or couldn't be checked, gets
+  its own card with the details.
+
 ## 0.3.12
 
 - **The in-sync glint sweeps left to right**, from one node to the other, instead of

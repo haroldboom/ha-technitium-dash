@@ -527,12 +527,11 @@ input.big { font-family: var(--mono); font-size: 18px; padding: 12px 18px; borde
   .verdict p { grid-column: 1 / -1; }
   .verdict .re { grid-row: auto; grid-column: 1 / -1; }
 }
-.secs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.secs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.secs .lbl { font-size: 13px; color: var(--ink-2); margin-right: 2px; }
 .dsec { margin-top: 14px; }
-.dsec.ok .phead { margin-bottom: 0; }
 .dsec .phead .badge { font-size: 13px; font-weight: 600; display: inline-flex; gap: 5px; align-items: center; }
 .dsec .phead .badge svg { width: 15px; height: 15px; }
-.dsec.ok .badge { color: var(--ok); }
 .dsec.bad .badge { color: var(--warn); }
 .dt { width: 100%; border-collapse: collapse; font-size: 13.5px; table-layout: fixed; }
 .dt th { text-align: left; font-weight: 600; color: var(--ink-3); font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -1463,21 +1462,22 @@ function renderDrift() {
   const part = !d.ok && !n;  // nothing differs, but some of it couldn't be checked
   let h = '<div class="verdict ' + (d.ok ? 'ok' : part ? 'unk' : 'drift') + '"><div class="seal">' + icon(d.ok ? 'i-check' : 'i-warn') + '</div>' +
     '<h2>' + (d.ok ? 'Nodes in sync' : part ? 'Check incomplete' : n + ' difference' + (n === 1 ? '' : 's') + ' between nodes') + '</h2>' +
-    '<p>' + (d.ok ? esc(names.join(' and ')) + ' match across ' + secs.length + ' sections. '
+    '<p>' + (d.ok ? esc(names.join(' and ')) + ' match. '
       : part ? 'No differences found, but ' + esc(bad.length) + ' of ' + secs.length + ' sections could not be checked, usually because a node did not answer. '
       : esc(bad.filter(s => (s.diffs || []).length).length) + ' of ' + secs.length + ' sections differ. Some settings are per node and do not sync; fix them on the node that is wrong. ') + esc(when) + '</p>' +
     '<button class="btn re" id="driftRe">' + icon('i-refresh').replace('<svg', '<svg width="15" height="15"') + 'Check again</button></div>';
-  h += '<div class="secs">' + secs.map(s => '<span class="chip ' + (s.ok ? 'ok' : 'warn') + '">' + icon(s.ok ? 'i-check' : 'i-warn').replace('<svg', '<svg width="12" height="12"') +
-    esc(s.title) + (s.ok ? '' : ' <span>' + ((s.diffs || []).length || 'not checked') + '</span>') + '</span>').join('') + '</div>';
+  // sections that match are just chips; only the ones that differ or couldn't be checked get a card below
+  const same = secs.filter(s => s.ok);
+  if (same.length) h += '<div class="secs">' + (bad.length ? '<span class="lbl">' + (names.length === 2 ? 'Same on both' : 'Same on all') + '</span>' : '') +
+    same.map(s => '<span class="chip ok">' + icon('i-check').replace('<svg', '<svg width="12" height="12"') + esc(s.title) + '</span>').join('') + '</div>';
   if (d.errors && d.errors.length) {
     h += '<div class="panel dsec"><div class="phead"><h3>Some checks could not run</h3><span class="badge" style="color:var(--bad)">' + icon('i-warn') + d.errors.length + '</span></div><ul class="errs">' +
       d.errors.map(e => '<li>' + esc(typeof e === 'string' ? e : (e.node ? e.node + ', ' : '') + (e.section || 'check') + ': ' + e.error) + '</li>').join('') + '</ul></div>';
   }
-  // differing sections first, in-sync ones collapsed to one line each
-  secs.slice().sort((a, b) => (a.ok ? 1 : 0) - (b.ok ? 1 : 0)).forEach(s => {
+  bad.forEach(s => {
     const diffs = s.diffs || [];
-    h += '<div class="panel dsec ' + (s.ok ? 'ok' : 'bad') + '"><div class="phead"><h3>' + esc(s.title) + '</h3><span class="badge">' +
-      (s.ok ? icon('i-check') + (names.length === 2 ? 'Same on both' : 'Same on all') : icon('i-warn') + (diffs.length ? diffs.length + ' differ' + (diffs.length === 1 ? 's' : '') : 'Could not check')) + '</span></div>';
+    h += '<div class="panel dsec bad"><div class="phead"><h3>' + esc(s.title) + '</h3><span class="badge">' +
+      icon('i-warn') + (diffs.length ? diffs.length + ' differ' + (diffs.length === 1 ? 's' : '') : 'Could not check') + '</span></div>';
     if (diffs.length) {
       const zone = s.id === 'allowed' || s.id === 'blocked';
       h += '<table class="dt"><thead><tr><th style="width:34%">' + (zone ? 'Domain' : 'Setting') + '</th>' +
